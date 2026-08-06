@@ -1,0 +1,781 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  MEMBER
+  CARE_MANAGER
+  NURSE
+  CLINICIAN
+  PARTNER_CLINIC
+  PARTNER_LAB
+  PARTNER_PHARMACY
+  EMPLOYER_ADMIN
+  OPS_ADMIN
+  SUPER_ADMIN
+}
+
+enum PlanCode {
+  INDIVIDUAL_ESSENTIAL
+  FAMILY_CARE
+  CHRONIC_PLUS
+  SENIOR_CARE
+  MATERNITY_CARE
+  EMPLOYER_STANDARD
+}
+
+enum CaregiverLinkStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+enum HomeVisitStatus {
+  REQUESTED
+  ASSIGNED
+  EN_ROUTE
+  ARRIVED
+  IN_TREATMENT
+  COMPLETED
+  CANCELLED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  TRIAL
+}
+
+enum TriageTier {
+  SELF_CARE
+  NURSE
+  GP_TELE
+  IN_PERSON
+  EMERGENCY
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum OrderStatus {
+  DRAFT
+  SUBMITTED
+  ACCEPTED
+  IN_PROGRESS
+  FULFILLED
+  FAILED
+  CANCELLED
+}
+
+enum ConsentType {
+  TELEMEDICINE
+  DATA_PROCESSING
+  PARTNER_SHARE
+  MARKETING
+  RESEARCH
+}
+
+enum PartnerType {
+  CLINIC
+  LAB
+  PHARMACY
+}
+
+enum ExclusivityTier {
+  PREFERRED
+  STANDARD
+  RESTRICTED
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+  PAST_DUE
+}
+
+model User {
+  id           String    @id @default(cuid())
+  phone        String?   @unique
+  email        String?   @unique
+  passwordHash String?
+  name         String
+  role         Role      @default(MEMBER)
+  isActive     Boolean   @default(true)
+  city         String?
+  partnerId    String?
+  partner      Partner?  @relation(fields: [partnerId], references: [id])
+  employerId   String?
+  employerLink Employer? @relation("EmployerStaff", fields: [employerId], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  memberProfile     MemberProfile?
+  clinicianProfile  ClinicianProfile?
+  careManagerTasks  CareTask[]        @relation("CareTaskAssignee")
+  auditLogs         AuditLog[]
+  consentsGranted   ConsentRecord[]   @relation("ConsentSubject")
+  appointmentsAsDoc Appointment[]     @relation("AppointmentClinician")
+  breakGlassGrants  BreakGlassGrant[] @relation("BreakGlassActor")
+  ssoIdentities     SsoIdentity[]
+  guardedMembers    MemberProfile[]   @relation("Guardian")
+  caregiverLinks    CaregiverLink[]   @relation("CaregiverActor")
+  homeVisitsAsNurse HomeNurseVisit[]  @relation("HomeVisitNurse")
+  homeVisitsRequested HomeNurseVisit[] @relation("HomeVisitRequester")
+  licensesVerified  ClinicianProfile[] @relation("LicenseVerifier")
+  licenseEvents     LicenseVerificationEvent[]
+}
+
+model MemberProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id])
+  dateOfBirth     DateTime?
+  gender          String?
+  bloodGroup      String?
+  chronicFlags    String[] @default([])
+  employerId      String?
+  employer        Employer? @relation(fields: [employerId], references: [id])
+  membershipId    String?
+  membership      Membership? @relation(fields: [membershipId], references: [id])
+  guardianUserId  String?
+  guardian        User?    @relation("Guardian", fields: [guardianUserId], references: [id])
+  relationshipToGuardian String?
+  incentivePoints Int      @default(0)
+  city            String   @default("Bengaluru")
+  taluka          String?
+  locality        String?
+  clusterId       String?
+  cluster         NetworkCluster? @relation(fields: [clusterId], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  triageCases     TriageCase[]
+  appointments    Appointment[]
+  encounters      Encounter[]
+  observations    Observation[]
+  medRequests     MedicationRequest[]
+  labOrders       LabOrder[]
+  pharmacyOrders  PharmacyOrder[]
+  carePlans       CarePlan[]
+  careTasks       CareTask[] @relation("CareTaskMember")
+  documents       Document[]
+  npsResponses    NpsResponse[]
+  utilizationEvents UtilizationEvent[]
+  opdWallet       OpdWallet?
+  allergies       Allergy[]
+  conditions      Condition[]
+  incentiveLedger IncentiveLedger[]
+  caregiverOfMe   CaregiverLink[]
+  homeNurseVisits HomeNurseVisit[]
+}
+
+/// Nurse comes to the member's home for vitals, injections, dressings, etc.
+model HomeNurseVisit {
+  id                String          @id @default(cuid())
+  memberId          String
+  member            MemberProfile   @relation(fields: [memberId], references: [id])
+  requestedByUserId String
+  requestedBy       User            @relation("HomeVisitRequester", fields: [requestedByUserId], references: [id])
+  nurseId           String?
+  nurse             User?           @relation("HomeVisitNurse", fields: [nurseId], references: [id])
+  serviceType       String
+  status            HomeVisitStatus @default(REQUESTED)
+  reason            String
+  addressLine       String
+  city              String          @default("Bengaluru")
+  taluka            String?
+  locality          String?
+  preferredAt       DateTime?
+  scheduledAt       DateTime?
+  assignedAt        DateTime?
+  enRouteAt         DateTime?
+  arrivedAt         DateTime?
+  treatmentStartedAt DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  treatmentNotes    String?
+  vitalsJson        Json?
+  feeInr            Int             @default(0)
+  copayInr          Int             @default(0)
+  coveredByPlan     Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([memberId, status])
+  @@index([nurseId, status])
+  @@index([status, preferredAt])
+}
+
+/// Adult child / spouse managing a senior's own membership (beyond family seats).
+model CaregiverLink {
+  id               String              @id @default(cuid())
+  caregiverUserId  String
+  caregiver        User                @relation("CaregiverActor", fields: [caregiverUserId], references: [id])
+  seniorMemberId   String
+  senior           MemberProfile       @relation(fields: [seniorMemberId], references: [id])
+  relationship     String              @default("child")
+  status           CaregiverLinkStatus @default(PENDING)
+  canBook          Boolean             @default(true)
+  canManageCare    Boolean             @default(true)
+  canViewRecords   Boolean             @default(true)
+  invitedByUserId  String?
+  acceptedAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@unique([caregiverUserId, seniorMemberId])
+  @@index([caregiverUserId])
+  @@index([seniorMemberId])
+}
+
+model ClinicianProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id])
+  registrationNo   String
+  specialty        String   @default("General Practice")
+  qualification    String?
+  /// e.g. Karnataka Medical Council / NMC
+  councilName      String?
+  nmrId            String?
+  hprId            String?
+  /// UNVERIFIED | PENDING_REVIEW | VERIFIED | REJECTED | SUSPENDED
+  licenseStatus    String   @default("UNVERIFIED")
+  certificateObjectKey String?
+  certificateFileName  String?
+  certificateMimeType  String?
+  licenseSubmittedAt   DateTime?
+  licenseVerifiedAt    DateTime?
+  licenseVerifiedById  String?
+  licenseVerifiedBy    User?    @relation("LicenseVerifier", fields: [licenseVerifiedById], references: [id])
+  licenseRejectReason  String?
+  licenseNotes         String?
+  licenseLastCheckedAt DateTime?
+  partnerId        String?
+  partner          Partner? @relation(fields: [partnerId], references: [id])
+  city             String   @default("Bengaluru")
+  clusterId        String?
+  cluster          NetworkCluster? @relation(fields: [clusterId], references: [id])
+  /// Only true when licenseStatus = VERIFIED (enforced in API)
+  isPanelActive    Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  slots            AvailabilitySlot[]
+  licenseEvents    LicenseVerificationEvent[]
+}
+
+/// Audit trail for doctor license verification steps
+model LicenseVerificationEvent {
+  id                 String   @id @default(cuid())
+  clinicianProfileId String
+  clinician          ClinicianProfile @relation(fields: [clinicianProfileId], references: [id])
+  actorId            String?
+  actor              User?    @relation(fields: [actorId], references: [id])
+  fromStatus         String?
+  toStatus           String
+  action             String
+  notes              String?
+  metadata           Json?
+  createdAt          DateTime @default(now())
+
+  @@index([clinicianProfileId, createdAt])
+}
+
+model Employer {
+  id           String   @id @default(cuid())
+  name         String
+  gstin        String?
+  city         String   @default("Bengaluru")
+  pePmInr      Int      @default(400)
+  contractStart DateTime?
+  contractEnd   DateTime?
+  isActive     Boolean  @default(true)
+  ssoEnabled   Boolean  @default(false)
+  ssoIssuer    String?
+  ssoClientId  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  members      MemberProfile[]
+  invoices     EmployerInvoice[]
+  rosterRows   EmployerRosterRow[]
+  staffUsers   User[]           @relation("EmployerStaff")
+  ssoIdentities SsoIdentity[]
+}
+
+model EmployerRosterRow {
+  id         String   @id @default(cuid())
+  employerId String
+  employer   Employer @relation(fields: [employerId], references: [id])
+  employeeId String
+  name       String
+  phone      String
+  email      String?
+  eligible   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@unique([employerId, employeeId])
+  @@index([phone])
+}
+
+model Plan {
+  id              String   @id @default(cuid())
+  code            PlanCode @unique
+  name            String
+  priceInrMonthly Int
+  maxSeats        Int      @default(1)
+  includesChronic Boolean  @default(false)
+  isPePm          Boolean  @default(false)
+  teleconsultQuota Int     @default(4)
+  isActive        Boolean  @default(true)
+  memberships     Membership[]
+}
+
+model Membership {
+  id                 String           @id @default(cuid())
+  planId             String
+  plan               Plan             @relation(fields: [planId], references: [id])
+  status             MembershipStatus @default(TRIAL)
+  seatsUsed          Int              @default(1)
+  razorpaySubId      String?
+  currentPeriodStart DateTime         @default(now())
+  currentPeriodEnd   DateTime?
+  fairUseUsed        Int              @default(0)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  members            MemberProfile[]
+  payments           Payment[]
+}
+
+model Payment {
+  id             String   @id @default(cuid())
+  membershipId   String
+  membership     Membership @relation(fields: [membershipId], references: [id])
+  amountInr      Int
+  currency       String   @default("INR")
+  provider       String   @default("razorpay")
+  providerRef    String?
+  status         String   @default("created")
+  createdAt      DateTime @default(now())
+}
+
+model NetworkCluster {
+  id        String   @id @default(cuid())
+  city      String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  partners  Partner[]
+  members   MemberProfile[]
+  clinicians ClinicianProfile[]
+
+  @@unique([city, name])
+}
+
+model Partner {
+  id               String          @id @default(cuid())
+  type             PartnerType
+  name             String
+  city             String
+  taluka           String?
+  locality         String?
+  clusterId        String?
+  cluster          NetworkCluster? @relation(fields: [clusterId], references: [id])
+  exclusivity      ExclusivityTier @default(STANDARD)
+  qualityScore     Float           @default(70)
+  exclusivityRank  Int             @default(2)
+  feeScheduleJson  Json?
+  /// PENDING | ACTIVE | REJECTED | SUSPENDED
+  status           String          @default("PENDING")
+  address          String?
+  contactPhone     String?
+  contactEmail     String?
+  registrationNo   String?
+  specialties      String[]        @default([])
+  operatingHours   Json?
+  description      String?
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  clinicians       ClinicianProfile[]
+  labOrders        LabOrder[]
+  pharmacyOrders   PharmacyOrder[]
+  settlements      PartnerSettlement[]
+  auditChecks      PartnerAuditCheck[]
+  staffUsers       User[]
+}
+
+model TriageCase {
+  id                   String     @id @default(cuid())
+  memberId             String
+  member               MemberProfile @relation(fields: [memberId], references: [id])
+  channel              String     @default("whatsapp")
+  chiefComplaint       String
+  redFlags             String[]   @default([])
+  tier                 TriageTier
+  rationale            String[]   @default([])
+  aiSuggested          Boolean    @default(false)
+  aiSuggestionTier     TriageTier?
+  humanOverrideTier    TriageTier?
+  assignedToUserId     String?
+  status               String     @default("open")
+  slaDueAt             DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+
+  appointment          Appointment?
+}
+
+model AvailabilitySlot {
+  id          String   @id @default(cuid())
+  clinicianId String
+  clinician   ClinicianProfile @relation(fields: [clinicianId], references: [id])
+  startsAt    DateTime
+  endsAt      DateTime
+  isBooked    Boolean  @default(false)
+
+  @@index([clinicianId, startsAt])
+}
+
+model Appointment {
+  id            String            @id @default(cuid())
+  memberId      String
+  member        MemberProfile     @relation(fields: [memberId], references: [id])
+  clinicianId   String?
+  clinician     User?             @relation("AppointmentClinician", fields: [clinicianId], references: [id])
+  triageCaseId  String?           @unique
+  triageCase    TriageCase?       @relation(fields: [triageCaseId], references: [id])
+  status        AppointmentStatus @default(SCHEDULED)
+  modality      String            @default("tele")
+  startsAt      DateTime
+  endsAt        DateTime
+  videoRoomId   String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  encounter     Encounter?
+}
+
+model Encounter {
+  id            String   @id @default(cuid())
+  memberId      String
+  member        MemberProfile @relation(fields: [memberId], references: [id])
+  appointmentId String?  @unique
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id])
+  chiefComplaint String?
+  soapSubjective String?
+  soapObjective  String?
+  soapAssessment String?
+  soapPlan       String?
+  protocolCode   String?
+  protocolChecklist Json?
+  clinicianOfRecord String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  medicationRequests MedicationRequest[]
+  labOrders          LabOrder[]
+}
+
+model Observation {
+  id        String   @id @default(cuid())
+  memberId  String
+  member    MemberProfile @relation(fields: [memberId], references: [id])
+  code      String
+  value     String
+  unit      String?
+  recordedAt DateTime @default(now())
+  source    String   @default("member")
+}
+
+model MedicationRequest {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      MemberProfile @relation(fields: [memberId], references: [id])
+  encounterId String?
+  encounter   Encounter? @relation(fields: [encounterId], references: [id])
+  drugName    String
+  genericsPreferred Boolean @default(true)
+  dose        String?
+  frequency   String?
+  durationDays Int?
+  status      OrderStatus @default(DRAFT)
+  createdAt   DateTime @default(now())
+
+  pharmacyOrders PharmacyOrder[]
+}
+
+model LabOrder {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      MemberProfile @relation(fields: [memberId], references: [id])
+  encounterId String?
+  encounter   Encounter? @relation(fields: [encounterId], references: [id])
+  partnerId   String?
+  partner     Partner? @relation(fields: [partnerId], references: [id])
+  tests       String[]
+  status      OrderStatus @default(SUBMITTED)
+  duplicateWarning Boolean @default(false)
+  reportUrl   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PharmacyOrder {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      MemberProfile @relation(fields: [memberId], references: [id])
+  partnerId   String?
+  partner     Partner? @relation(fields: [partnerId], references: [id])
+  medicationRequestId String?
+  medicationRequest MedicationRequest? @relation(fields: [medicationRequestId], references: [id])
+  status      OrderStatus @default(SUBMITTED)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model CarePlan {
+  id           String   @id @default(cuid())
+  memberId     String
+  member       MemberProfile @relation(fields: [memberId], references: [id])
+  protocolCode String
+  status       String   @default("active")
+  goalsJson    Json?
+  adherenceScore Float  @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tasks        CareTask[]
+}
+
+model CareTask {
+  id           String     @id @default(cuid())
+  memberId     String
+  member       MemberProfile @relation("CareTaskMember", fields: [memberId], references: [id])
+  carePlanId   String?
+  carePlan     CarePlan?  @relation(fields: [carePlanId], references: [id])
+  assigneeId   String?
+  assignee     User?      @relation("CareTaskAssignee", fields: [assigneeId], references: [id])
+  title        String
+  dueAt        DateTime?
+  status       TaskStatus @default(OPEN)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model Document {
+  id        String   @id @default(cuid())
+  memberId  String
+  member    MemberProfile @relation(fields: [memberId], references: [id])
+  kind      String
+  fileName  String   @default("")
+  objectKey String
+  mimeType  String?
+  byteSize  Int?
+  createdAt DateTime @default(now())
+
+  @@index([memberId, createdAt])
+}
+
+model ConsentRecord {
+  id        String      @id @default(cuid())
+  subjectId String
+  subject   User        @relation("ConsentSubject", fields: [subjectId], references: [id])
+  type      ConsentType
+  version   String
+  granted   Boolean
+  ip        String?
+  userAgent String?
+  createdAt DateTime    @default(now())
+
+  @@index([subjectId, type])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id])
+  action     String
+  resource   String
+  resourceId String?
+  phi        Boolean  @default(false)
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([resource, resourceId])
+  @@index([createdAt])
+}
+
+model EmployerInvoice {
+  id         String        @id @default(cuid())
+  employerId String
+  employer   Employer      @relation(fields: [employerId], references: [id])
+  periodStart DateTime
+  periodEnd   DateTime
+  seatCount  Int
+  amountInr  Int
+  status     InvoiceStatus @default(DRAFT)
+  createdAt  DateTime      @default(now())
+}
+
+model PartnerSettlement {
+  id         String   @id @default(cuid())
+  partnerId  String
+  partner    Partner  @relation(fields: [partnerId], references: [id])
+  periodStart DateTime
+  periodEnd  DateTime
+  amountInr  Int
+  status     String   @default("pending")
+  createdAt  DateTime @default(now())
+}
+
+model PartnerAuditCheck {
+  id        String   @id @default(cuid())
+  partnerId String
+  partner   Partner  @relation(fields: [partnerId], references: [id])
+  kind      String
+  score     Float
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+model NpsResponse {
+  id        String   @id @default(cuid())
+  memberId  String
+  member    MemberProfile @relation(fields: [memberId], references: [id])
+  score     Int
+  comment   String?
+  createdAt DateTime @default(now())
+}
+
+model UtilizationEvent {
+  id        String   @id @default(cuid())
+  memberId  String
+  member    MemberProfile @relation(fields: [memberId], references: [id])
+  kind      String
+  costInr   Int      @default(0)
+  marginInr Int      @default(0)
+  city      String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([memberId, createdAt])
+}
+
+model OpdWallet {
+  id        String   @id @default(cuid())
+  memberId  String   @unique
+  member    MemberProfile @relation(fields: [memberId], references: [id])
+  balanceInr Int     @default(0)
+  /// Hook only — not a licensed insurance product
+  insuranceAdjacentRef String?
+  updatedAt DateTime @updatedAt
+}
+
+model WhatsAppSession {
+  id           String   @id @default(cuid())
+  waId         String   @unique
+  memberId     String?
+  state        String   @default("idle")
+  contextJson  Json?
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+}
+
+model FeatureFlag {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  enabled   Boolean  @default(false)
+  payload   Json?
+  updatedAt DateTime @updatedAt
+}
+
+model MetricSnapshot {
+  id        String   @id @default(cuid())
+  label     String
+  payload   Json
+  createdAt DateTime @default(now())
+}
+
+model Allergy {
+  id        String   @id @default(cuid())
+  memberId  String
+  member    MemberProfile @relation(fields: [memberId], references: [id])
+  substance String
+  reaction  String?
+  severity  String   @default("moderate")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Condition {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      MemberProfile @relation(fields: [memberId], references: [id])
+  code        String?
+  display     String
+  clinicalStatus String @default("active")
+  onsetDate   DateTime?
+  createdAt   DateTime @default(now())
+}
+
+model BreakGlassGrant {
+  id          String   @id @default(cuid())
+  actorId     String
+  actor       User     @relation("BreakGlassActor", fields: [actorId], references: [id])
+  memberId    String
+  reason      String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([memberId, expiresAt])
+}
+
+model IncentiveLedger {
+  id        String   @id @default(cuid())
+  memberId  String
+  member    MemberProfile @relation(fields: [memberId], references: [id])
+  points    Int
+  reason    String
+  createdAt DateTime @default(now())
+}
+
+model SsoIdentity {
+  id         String   @id @default(cuid())
+  employerId String
+  employer   Employer @relation(fields: [employerId], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  idpSubject String
+  email      String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([employerId, idpSubject])
+}

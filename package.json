@@ -1,0 +1,34 @@
+{
+  "name": "aarogyaone",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AarogyaOne — OS for continuous outpatient care in India",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run start:dev -w @aarogyaone/api",
+    "dev:worker": "npm run start:dev -w @aarogyaone/worker",
+    "dev:member": "npm run dev -w @aarogyaone/member-pwa",
+    "dev:care": "npm run dev -w @aarogyaone/care-console",
+    "dev:clinician": "npm run dev -w @aarogyaone/clinician-web",
+    "dev:partner": "npm run dev -w @aarogyaone/partner-portal",
+    "dev:employer": "npm run dev -w @aarogyaone/employer-portal",
+    "dev:admin": "npm run dev -w @aarogyaone/admin",
+    "dev:clinic": "npm run dev -w @aarogyaone/clinic-portal",
+    "dev:website": "npm run dev -w @aarogyaone/website",
+    "build": "npm run build -w @aarogyaone/domain && npm run build -w @aarogyaone/api && npm run build -w @aarogyaone/worker",
+    "build:website": "npm run build -w @aarogyaone/website",
+    "db:generate": "npm run prisma:generate -w @aarogyaone/api",
+    "db:migrate": "npm run prisma:migrate -w @aarogyaone/api",
+    "db:seed": "npm run prisma:seed -w @aarogyaone/api",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "verify:data": "node scripts/verify-open-data.mjs",
+    "lint": "npm run lint -w @aarogyaone/api --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
